@@ -78,6 +78,17 @@ export interface CandlestickStyleOptions {
 	 * @defaultValue `'#ef5350'`
 	 */
 	wickDownColor: string;
+
+	/**
+	 * Candle width measured in time-scale slots.
+	 *
+	 * `1` is a normal candle. The body, wick, and border use the same rules
+	 * on a slot of this many indexes, so `15` matches a candle whose bars are
+	 * fifteen indexes apart.
+	 *
+	 * @defaultValue `1`
+	 */
+	width: number;
 }
 
 export function fillUpDownCandlesticksColors(options: Partial<CandlestickStyleOptions>): void {

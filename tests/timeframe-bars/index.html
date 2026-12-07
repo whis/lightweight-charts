@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<link rel="icon" href="data:,">
+	<title>6E tick timeframes</title>
+	<style>
+		html,
+		body {
+			height: 100%;
+			margin: 0;
+			background: #131722;
+			color: #d1d4dc;
+			font-family: -apple-system, BlinkMacSystemFont, "Trebuchet MS", Roboto, Ubuntu, sans-serif;
+		}
+
+		body {
+			display: flex;
+			flex-direction: column;
+		}
+
+		.toolbar {
+			display: flex;
+			align-items: center;
+			flex-wrap: wrap;
+			gap: 8px;
+			padding: 10px 12px;
+			border-bottom: 1px solid #2a2e39;
+		}
+
+		.toolbar p {
+			margin: 0 12px 0 0;
+			font-size: 13px;
+			line-height: 1.4;
+		}
+
+		.toolbar > button {
+			border: 1px solid #363a45;
+			border-radius: 4px;
+			background: #1e222d;
+			color: #d1d4dc;
+			font: inherit;
+			font-size: 13px;
+			padding: 6px 12px;
+			cursor: pointer;
+		}
+
+		.toolbar > button[aria-pressed="true"] {
+			background: #2962ff;
+			border-color: #2962ff;
+			color: #ffffff;
+		}
+
+		.legend {
+			display: flex;
+			align-items: center;
+			flex-wrap: wrap;
+			gap: 12px;
+			margin-left: 8px;
+			font-size: 13px;
+		}
+
+		.legend button {
+			border: 0;
+			padding: 0;
+			background: transparent;
+			color: inherit;
+			font: inherit;
+			font-size: 13px;
+			cursor: pointer;
+		}
+
+		.legend button[aria-pressed="false"] {
+			opacity: 0.35;
+		}
+
+		.legend i {
+			display: inline-block;
+			width: 14px;
+			height: 3px;
+			margin-right: 6px;
+			vertical-align: middle;
+		}
+
+		#zoom {
+			margin-left: auto;
+		}
+
+		#chart {
+			flex: 1 1 auto;
+			min-height: 0;
+		}
+
+		#scrollback {
+			position: relative;
+			flex: 0 0 auto;
+			height: 16px;
+			margin-top: 2px;
+			margin-bottom: 6px;
+			background: #1e222d;
+			border-radius: 4px;
+			cursor: pointer;
+			touch-action: none;
+		}
+
+		#scrollback:focus-visible {
+			outline: 1px solid #2962ff;
+			outline-offset: 1px;
+		}
+
+		#scrollback-thumb {
+			position: absolute;
+			top: 3px;
+			bottom: 3px;
+			border-radius: 3px;
+			background: #787b86;
+			cursor: grab;
+			touch-action: none;
+		}
+
+		#scrollback-thumb:active {
+			background: #9598a1;
+			cursor: grabbing;
+		}
+	</style>
+</head>
+<body>
+	<div class="toolbar">
+		<button type="button" id="automatic" aria-pressed="true">Automatic</button>
+		<button type="button" data-timeframe="s100/27" aria-pressed="false">s100/27</button>
+		<button type="button" data-timeframe="s100/9" aria-pressed="false">s100/9</button>
+		<button type="button" data-timeframe="s100/3" aria-pressed="false">s100/3</button>
+		<button type="button" data-timeframe="s100" aria-pressed="false">s100</button>
+		<button type="button" data-timeframe="5m" aria-pressed="false">5m</button>
+		<button type="button" data-timeframe="15m" aria-pressed="false">15m</button>
+		<button type="button" data-timeframe="45m" aria-pressed="false">45m</button>
+		<button type="button" data-timeframe="135m" aria-pressed="false">135m</button>
+		<button type="button" data-timeframe="405m" aria-pressed="false">405m</button>
+		<p id="zoom"></p>
+	</div>
+	<div id="chart"></div>
+	<div id="scrollback" role="scrollbar" aria-label="Time" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+		<div id="scrollback-thumb"></div>
+	</div>
+	<script type="module" src="/src/main.js"></script>
+</body>
+</html>

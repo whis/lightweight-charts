@@ -17,6 +17,12 @@ export interface PaneRendererCandlesticksData {
 
 	barSpacing: number;
 
+	/**
+	 * Number of time-scale slots this candle should occupy.
+	 * The narrow-slot rules use `barSpacing * width`.
+	 */
+	width: number;
+
 	wickVisible: boolean;
 	borderVisible: boolean;
 
@@ -33,6 +39,9 @@ export class PaneRendererCandlesticks extends BitmapCoordinatesPaneRenderer {
 	// scaled with pixelRatio
 	private _barWidth: number = 0;
 
+	// CSS pixels. Narrow-slot checks use this instead of the raw time-scale slot.
+	private _slotSpacing: number = 0;
+
 	public setData(data: PaneRendererCandlesticksData): void {
 		this._data = data;
 	}
@@ -45,7 +54,8 @@ export class PaneRendererCandlesticks extends BitmapCoordinatesPaneRenderer {
 		const { horizontalPixelRatio } = renderingScope;
 
 		// now we know pixelRatio and we could calculate barWidth effectively
-		this._barWidth = optimalCandlestickWidth(this._data.barSpacing, horizontalPixelRatio);
+		this._slotSpacing = this._data.barSpacing * this._data.width;
+		this._barWidth = optimalCandlestickWidth(this._slotSpacing, horizontalPixelRatio);
 
 		// grid and crosshair have line width = Math.floor(pixelRatio)
 		// if this value is odd, we have to make candlesticks' width odd
@@ -84,7 +94,7 @@ export class PaneRendererCandlesticks extends BitmapCoordinatesPaneRenderer {
 		let prevWickColor = '';
 		let wickWidth = Math.min(
 			Math.floor(horizontalPixelRatio),
-			Math.floor(this._data.barSpacing * horizontalPixelRatio)
+			Math.floor(this._slotSpacing * horizontalPixelRatio)
 		);
 		wickWidth = Math.max(
 			Math.floor(horizontalPixelRatio),
@@ -167,7 +177,7 @@ export class PaneRendererCandlesticks extends BitmapCoordinatesPaneRenderer {
 				left = Math.max(prevEdge + 1, left);
 				left = Math.min(left, right);
 			}
-			if (this._data.barSpacing * horizontalPixelRatio > 2 * borderWidth) {
+			if (this._slotSpacing * horizontalPixelRatio > 2 * borderWidth) {
 				fillRectInnerBorder(ctx, left, top, right - left + 1, bottom - top + 1, borderWidth);
 			} else {
 				const width = right - left + 1;
