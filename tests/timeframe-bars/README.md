@@ -1,6 +1,6 @@
 # Timeframe bars
 
-One chart is built from the 6E tick prints in `src/6E_tick.csv`. Each row is one print: unix time in seconds and a price. Times are counted in 1/27-second units so every bar length below is an integer count, and each length is three times the one before it:
+One chart is built from the 6E tick prints in `src/6E_tick.csv`. That file stays on disk and is not committed, because it is over GitHub's file size limit. Each row is one print: unix time in seconds and a price. Times are counted in 1/27-second units so every bar length below is an integer count, and each length is three times the one before it:
 
 | Series | Length | Smallest bars |
 | --- | --- | --- |
