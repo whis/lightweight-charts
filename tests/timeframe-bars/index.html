@@ -84,12 +84,27 @@
 		}
 
 		#zoom {
+			width: 22ch;
 			margin-left: auto;
+			box-sizing: border-box;
+			border: 1px solid #363a45;
+			border-radius: 4px;
+			background: #1e222d;
+			color: #d1d4dc;
+			font: inherit;
+			font-size: 13px;
+			padding: 6px 8px;
+			text-align: right;
 		}
 
 		#chart {
 			flex: 1 1 auto;
 			min-height: 0;
+			cursor: default;
+		}
+
+		#chart.crosshair-on {
+			cursor: crosshair;
 		}
 
 		#scrollback {
@@ -128,6 +143,7 @@
 <body>
 	<div class="toolbar">
 		<button type="button" id="automatic" aria-pressed="true">Automatic</button>
+		<button type="button" id="close-time" aria-pressed="true">Close time</button>
 		<button type="button" data-timeframe="s100/27" aria-pressed="false">s100/27</button>
 		<button type="button" data-timeframe="s100/9" aria-pressed="false">s100/9</button>
 		<button type="button" data-timeframe="s100/3" aria-pressed="false">s100/3</button>
@@ -137,7 +153,7 @@
 		<button type="button" data-timeframe="45m" aria-pressed="false">45m</button>
 		<button type="button" data-timeframe="135m" aria-pressed="false">135m</button>
 		<button type="button" data-timeframe="405m" aria-pressed="false">405m</button>
-		<p id="zoom"></p>
+		<input id="zoom" type="number" step="any" inputmode="decimal" aria-label="Zoom">
 	</div>
 	<div id="chart"></div>
 	<div id="scrollback" role="scrollbar" aria-label="Time" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">

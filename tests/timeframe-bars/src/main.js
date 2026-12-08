@@ -1,6 +1,6 @@
 /* eslint-env browser */
 
-import { CandlestickSeries, ColorType, LineSeries, createChart } from 'lightweight-charts';
+import { CandlestickSeries, ColorType, CrosshairMode, LineSeries, createChart } from 'lightweight-charts';
 import tickCsvUrl from './6E_tick.csv?url';
 
 const UNITS_PER_SECOND = 27;
@@ -78,19 +78,54 @@ const aggregateTicks = (ticks, barUnits, originUnits) => {
 	return bars;
 };
 
-const fillEmptyBuckets = (bars, barUnits, ticks) => {
-	if (ticks.length === 0) {
-		return bars;
-	}
+// Small slots exist only inside a highest-timeframe bar that has ticks.
+// Each such bar keeps its whole window, so candles stay one bar apart and
+// the unfinished last bar still reaches its close. Empty stretches between
+// those bars, such as a weekend, are left out.
+const fillInsideHighestBars = (bars, barUnits, highestBars, highestUnits) => {
 	const byUnits = new Map(bars.map(bar => [Math.round(bar.time * UNITS_PER_SECOND), bar]));
-	const first = Math.floor(ticks[0].units / barUnits) * barUnits;
-	const last = Math.floor(ticks[ticks.length - 1].units / barUnits) * barUnits;
 	const filled = [];
-	for (let units = first; units <= last; units += barUnits) {
-		const bar = byUnits.get(units);
-		filled.push(bar !== undefined ? bar : { time: units / UNITS_PER_SECOND });
+	for (const highestBar of highestBars) {
+		const openUnits = Math.round(highestBar.time * UNITS_PER_SECOND);
+		const endUnits = openUnits + highestUnits;
+		for (let units = openUnits; units < endUnits; units += barUnits) {
+			const bar = byUnits.get(units);
+			filled.push(bar !== undefined ? bar : { time: units / UNITS_PER_SECOND });
+		}
 	}
 	return filled;
+};
+
+const gridHasUnit = (gridUnits, units) => {
+	let low = 0;
+	let high = gridUnits.length - 1;
+	while (low <= high) {
+		const mid = Math.floor((low + high) / 2);
+		const value = gridUnits[mid];
+		if (value === units) {
+			return true;
+		}
+		if (value < units) {
+			low = mid + 1;
+		} else {
+			high = mid - 1;
+		}
+	}
+	return false;
+};
+
+const firstGridUnitAfter = (gridUnits, units) => {
+	let low = 0;
+	let high = gridUnits.length;
+	while (low < high) {
+		const mid = Math.floor((low + high) / 2);
+		if (gridUnits[mid] <= units) {
+			low = mid + 1;
+		} else {
+			high = mid;
+		}
+	}
+	return low < gridUnits.length ? gridUnits[low] : null;
 };
 
 const exponentialMovingAverage = (bars, period) => {
@@ -111,7 +146,12 @@ const exponentialMovingAverage = (bars, period) => {
 	return values;
 };
 
-const seriesWithGaps = (bars, values, barUnits) => {
+const shiftToClose = (points, barUnits) => points.map(point => ({
+	...point,
+	time: (Math.round(point.time * UNITS_PER_SECOND) + barUnits) / UNITS_PER_SECOND,
+}));
+
+const seriesWithGaps = (bars, values, barUnits, gridUnits) => {
 	if (values.length === 0) {
 		return values;
 	}
@@ -121,7 +161,13 @@ const seriesWithGaps = (bars, values, barUnits) => {
 		const previousUnits = barUnitsByTime.get(values[i - 1].time);
 		const nextUnits = barUnitsByTime.get(values[i].time);
 		if (nextUnits - previousUnits > barUnits) {
-			points.push({ time: (previousUnits + barUnits) / UNITS_PER_SECOND });
+			let breakUnits = previousUnits + barUnits;
+			if (!gridHasUnit(gridUnits, breakUnits) || breakUnits >= nextUnits) {
+				breakUnits = firstGridUnitAfter(gridUnits, previousUnits);
+			}
+			if (breakUnits !== null && breakUnits < nextUnits) {
+				points.push({ time: breakUnits / UNITS_PER_SECOND });
+			}
 		}
 		points.push(values[i]);
 	}
@@ -177,14 +223,22 @@ const loadChart = async () => {
 		aggregateTicks(ticks, timeframe.units, originUnits),
 	]));
 	const smallest = TIMEFRAMES[0];
+	const highest = TIMEFRAMES[TIMEFRAMES.length - 1];
 	const plotBarsByTimeframe = new Map(TIMEFRAMES.map(timeframe => [
 		timeframe.id,
 		timeframe.id === smallest.id
-			? fillEmptyBuckets(barsByTimeframe.get(timeframe.id), timeframe.units, ticks)
+			? fillInsideHighestBars(
+				barsByTimeframe.get(timeframe.id),
+				timeframe.units,
+				barsByTimeframe.get(highest.id),
+				highest.units
+			)
 			: barsByTimeframe.get(timeframe.id),
 	]));
+	const gridUnits = plotBarsByTimeframe.get(smallest.id).map(point => Math.round(point.time * UNITS_PER_SECOND));
 
-	const chart = createChart(requireElement('chart'), {
+	const chartElement = requireElement('chart');
+	const chart = createChart(chartElement, {
 		autoSize: true,
 		layout: {
 			background: { type: ColorType.Solid, color: '#131722' },
@@ -197,9 +251,36 @@ const loadChart = async () => {
 		timeScale: {
 			timeVisible: true,
 			secondsVisible: true,
-			barSpacing: 0.008,
+			barSpacing: 6 / 81,
 			minBarSpacing: 0.001,
+			enableConflation: true,
 		},
+		crosshair: {
+			mode: CrosshairMode.Normal,
+			doNotSnapToHiddenSeriesIndices: true,
+		},
+	});
+
+	let crosshairVisible = true;
+	chartElement.classList.add('crosshair-on');
+
+	const setCrosshairVisible = visible => {
+		crosshairVisible = visible;
+		chart.applyOptions({
+			crosshair: {
+				mode: visible ? CrosshairMode.Normal : CrosshairMode.Hidden,
+			},
+		});
+		chartElement.classList.toggle('crosshair-on', visible);
+	};
+
+	// Mouse button 3 is the middle button. It toggles the crosshair.
+	chartElement.addEventListener('mousedown', event => {
+		if (event.button !== 1) {
+			return;
+		}
+		event.preventDefault();
+		setCrosshairVisible(!crosshairVisible);
 	});
 
 	const priceFormat = {
@@ -228,10 +309,13 @@ const loadChart = async () => {
 	}));
 
 	const emaByTimeframe = new Map();
+	const emaPointsByTimeframe = new Map();
 	for (const timeframe of TIMEFRAMES) {
 		const ema = chart.addSeries(LineSeries, {
 			color: timeframe.color,
 			lineWidth: 2,
+			pointMarkersVisible: true,
+			pointMarkersRadius: 3,
 			priceLineVisible: false,
 			lastValueVisible: true,
 			crosshairMarkerVisible: false,
@@ -239,9 +323,71 @@ const loadChart = async () => {
 			priceFormat,
 		});
 		const bars = barsByTimeframe.get(timeframe.id);
-		ema.setData(seriesWithGaps(bars, exponentialMovingAverage(bars, EMA_PERIOD), timeframe.units));
+		const points = seriesWithGaps(bars, exponentialMovingAverage(bars, EMA_PERIOD), timeframe.units, gridUnits);
+		emaPointsByTimeframe.set(timeframe.id, points);
+		ema.setData(points);
 		emaByTimeframe.set(timeframe.id, ema);
 	}
+
+	const closeTimeButton = requireElement('close-time');
+	let closeTimes = true;
+	const futureCloseUnits = () => {
+		const lastTickUnits = ticks[ticks.length - 1].units;
+		let latest = 0;
+		for (const timeframe of TIMEFRAMES) {
+			const openUnits = Math.floor(lastTickUnits / timeframe.units) * timeframe.units;
+			latest = Math.max(latest, openUnits + timeframe.units);
+		}
+		return latest;
+	};
+
+	// The in-progress bar closes after the last tick. Keep a slot there so that
+	// candle lands on its close instead of the previous bar's index.
+	const projectToClose = (points, timeframe) => {
+		const shifted = shiftToClose(points, timeframe.units);
+		if (timeframe.id !== smallest.id || shifted.length === 0) {
+			return shifted;
+		}
+		const projected = shifted.slice();
+		let units = Math.round(projected[projected.length - 1].time * UNITS_PER_SECOND);
+		const latest = futureCloseUnits();
+		while (units + smallest.units <= latest) {
+			units += smallest.units;
+			projected.push({ time: units / UNITS_PER_SECOND });
+		}
+		return projected;
+	};
+
+	const applyTimeMode = preserveRange => {
+		const range = preserveRange ? chart.timeScale().getVisibleLogicalRange() : null;
+		for (const timeframe of TIMEFRAMES) {
+			const plotBars = plotBarsByTimeframe.get(timeframe.id);
+			const emaPoints = emaPointsByTimeframe.get(timeframe.id);
+			seriesByTimeframe.get(timeframe.id).setData(
+				closeTimes ? projectToClose(plotBars, timeframe) : plotBars
+			);
+			emaByTimeframe.get(timeframe.id).setData(
+				closeTimes ? shiftToClose(emaPoints, timeframe.units) : emaPoints
+			);
+		}
+		const openPoints = plotBarsByTimeframe.get(smallest.id);
+		const projectedPoints = closeTimes ? projectToClose(openPoints, smallest) : openPoints;
+		fullSpan = projectedPoints.length - 1;
+		if (range !== null) {
+			// Every slot moves by one smallest bar, so slide the view with it and keep the zoom.
+			const indexShift = closeTimes ? -1 : 1;
+			chart.timeScale().setVisibleLogicalRange({
+				from: range.from + indexShift,
+				to: range.to + indexShift,
+			});
+		}
+	};
+
+	closeTimeButton.addEventListener('click', () => {
+		closeTimes = !closeTimes;
+		closeTimeButton.setAttribute('aria-pressed', closeTimes ? 'true' : 'false');
+		applyTimeMode(true);
+	});
 
 	const toggleEma = event => {
 		const button = event.currentTarget;
@@ -328,13 +474,12 @@ const loadChart = async () => {
 		applyAutomatic();
 	});
 
-	const fullSpan = plotBarsByTimeframe.get(smallest.id).length - 1;
+	let fullSpan = plotBarsByTimeframe.get(smallest.id).length - 1;
 	const scrollback = requireElement('scrollback');
 	const thumb = requireElement('scrollback-thumb');
 	let dragging = false;
 
 	const alignScrollback = () => {
-		const chartElement = requireElement('chart');
 		const scaleWidth = chart.timeScale().width();
 		const canvas = [...chartElement.querySelectorAll('canvas')]
 			.find(item => Math.abs(item.clientWidth - scaleWidth) < 1);
@@ -407,11 +552,31 @@ const loadChart = async () => {
 		return next;
 	};
 
-	const zoomLabel = requireElement('zoom');
+	const zoomInput = requireElement('zoom');
 	const paintZoom = () => {
-		const spacing = Math.round(chart.timeScale().options().barSpacing * 1000) / 1000;
-		zoomLabel.textContent = String(spacing);
+		if (document.activeElement === zoomInput) {
+			return;
+		}
+		zoomInput.value = chart.timeScale().options().barSpacing.toString();
 	};
+
+	const submitZoom = () => {
+		const spacing = Number(zoomInput.value);
+		if (!Number.isFinite(spacing) || spacing <= 0) {
+			zoomInput.value = chart.timeScale().options().barSpacing.toString();
+			return;
+		}
+		chart.timeScale().applyOptions({ barSpacing: spacing });
+		zoomInput.blur();
+	};
+
+	zoomInput.addEventListener('change', submitZoom);
+	zoomInput.addEventListener('keydown', event => {
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			submitZoom();
+		}
+	});
 
 	let keyFrom = null;
 
@@ -522,7 +687,7 @@ const loadChart = async () => {
 		alignScrollback();
 		paintThumb(chart.timeScale().getVisibleLogicalRange());
 	});
-	chart.timeScale().fitContent();
+	applyTimeMode(false);
 	applyAutomatic();
 	paintZoom();
 	alignScrollback();

@@ -26,4 +26,6 @@ export interface PlotRow {
 	readonly customValues?: Record<string, unknown>;
 	// For conflated rows: indicates how many original data points were merged into this row
 	readonly originalDataCount?: number;
+	// Last time-scale index covered by a conflated row. Source rows omit this.
+	readonly endIndex?: TimePointIndex;
 }

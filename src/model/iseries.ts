@@ -73,6 +73,7 @@ export interface SeriesDataAtTypeMap {
 export interface ISeries<T extends SeriesType> extends IPriceDataSource {
 	bars(): SeriesPlotList<T>;
 	conflatedBars(): SeriesPlotList<T>;
+	conflationFactor(): number;
 	setCustomConflationReducer?(reducer: CustomConflationReducer<unknown>): void;
 	visible(): boolean;
 	options(): Readonly<SeriesOptionsMap[T]>;

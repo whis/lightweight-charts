@@ -83,9 +83,8 @@ export abstract class SeriesPaneViewBase<TSeriesType extends SeriesType, ItemTyp
 	protected _makeValid(): void {
 		// If the conflation setting or factor changed (due to zoom/barSpacing),
 		// we must rebuild raw items from series data.
-		const timeScale = this._model.timeScale();
-		const conflationEnabled = timeScale.options().enableConflation;
-		const currentConflationKey = conflationEnabled ? timeScale.conflationFactor() : 0;
+		const conflationEnabled = this._model.timeScale().options().enableConflation;
+		const currentConflationKey = conflationEnabled ? this._series.conflationFactor() : 0;
 		if (currentConflationKey !== this._lastConflationKey) {
 			this._dataInvalidated = true;
 			this._lastConflationKey = currentConflationKey;

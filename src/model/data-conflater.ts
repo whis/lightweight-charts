@@ -177,7 +177,7 @@ export class DataConflater<T extends SeriesType, HorzScaleItem = unknown> {
 			levelResults.set(prevLevel, prevData);
 		}
 
-		return this._buildLevelFromPrevious(prevData, customReducer, isCustomSeries, priceValueBuilder);
+		return this._buildLevelFromPrevious(prevData, targetLevel, customReducer, isCustomSeries, priceValueBuilder);
 	}
 
 	/**
@@ -199,50 +199,83 @@ export class DataConflater<T extends SeriesType, HorzScaleItem = unknown> {
 	 */
 	private _buildLevelFromPrevious(
 		prevData: readonly SeriesPlotRow<T>[],
+		targetLevel: number,
 		customReducer?: CustomConflationReducer<HorzScaleItem>,
 		isCustomSeries: boolean = false,
 		priceValueBuilder?: (item: unknown) => number[]
 	): readonly SeriesPlotRow<T>[] {
-		// Always merge 2 chunks from the previous level
-		const chunks = this._buildChunksFromData(prevData, 2, customReducer, isCustomSeries, priceValueBuilder);
+		// Pair chunks from the previous level, but only inside this level's index window.
+		const chunks = this._buildChunksFromData(prevData, targetLevel, customReducer, isCustomSeries, priceValueBuilder);
 		return this._chunksToSeriesPlotRows(chunks, isCustomSeries);
+	}
+
+	private _rowEnd(row: SeriesPlotRow<T>): TimePointIndex {
+		return row.endIndex ?? row.index;
+	}
+
+	// Empty slots sit between value rows, so the index distance is the real spacing.
+	// Adjacent rows still pair: contiguous data keeps the old count-based grouping,
+	// including a later pass over chunks that already cover more than one slot.
+	// A gap fits this level only when the whole span is still inside the window.
+	private _fitsLevel(left: SeriesPlotRow<T>, right: SeriesPlotRow<T>, level: number): boolean {
+		if (right.index - this._rowEnd(left) <= 1) {
+			return true;
+		}
+		return this._rowEnd(right) - left.index < level;
+	}
+
+	private _hasIndexGap(data: readonly SeriesPlotRow<T>[], newLastRow: SeriesPlotRow<T>): boolean {
+		for (let i = 1; i < data.length; i++) {
+			const prev = data[i - 1];
+			const next = i === data.length - 1 ? newLastRow : data[i];
+			if (next.index - this._rowEnd(prev) > 1) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private _buildChunksFromData(
 		data: readonly SeriesPlotRow<T>[],
-		mergeFactor: number,
+		level: number,
 		customReducer?: CustomConflationReducer<HorzScaleItem>,
 		isCustomSeries: boolean = false,
 		priceValueBuilder?: (item: unknown) => number[]
 	): ConflatedChunk[] {
 		const chunks: ConflatedChunk[] = [];
-		for (let i = 0; i < data.length; i += mergeFactor) {
-			const remaining = data.length - i;
-			if (remaining >= mergeFactor) {
+		for (let i = 0; i < data.length;) {
+			const next = i + 1 < data.length ? data[i + 1] : undefined;
+			if (next !== undefined && this._fitsLevel(data[i], next, level)) {
 				const merged = this._mergeTwoRows(
 					data[i],
-					data[i + 1],
+					next,
 					customReducer,
 					isCustomSeries,
 					priceValueBuilder
 				);
 				merged.isRemainder = false;
 				chunks.push(merged);
-			} else {
-				// remainder of 1 -> fold into previous chunk if possible
-				if (chunks.length === 0) {
-					chunks.push(this._plotRowToChunk(data[i], true));
-				} else {
-					const prev = chunks[chunks.length - 1];
-					chunks[chunks.length - 1] = this._mergeChunkAndRow(
-						prev,
-						data[i],
-						customReducer,
-						isCustomSeries,
-						priceValueBuilder
-					);
-				}
+				i += 2;
+				continue;
 			}
+			if (next !== undefined) {
+				chunks.push(this._plotRowToChunk(data[i], true));
+				i += 1;
+				continue;
+			}
+			if (chunks.length === 0 || data[i].index - chunks[chunks.length - 1].endIndex > 1) {
+				chunks.push(this._plotRowToChunk(data[i], true));
+			} else {
+				const prev = chunks[chunks.length - 1];
+				chunks[chunks.length - 1] = this._mergeChunkAndRow(
+					prev,
+					data[i],
+					customReducer,
+					isCustomSeries,
+					priceValueBuilder
+				);
+			}
+			i += 1;
 		}
 		return chunks;
 	}
@@ -263,7 +296,7 @@ export class DataConflater<T extends SeriesType, HorzScaleItem = unknown> {
 			const low = a.value[PlotRowValueIndex.Low] < b.value[PlotRowValueIndex.Low] ? a.value[PlotRowValueIndex.Low] : b.value[PlotRowValueIndex.Low];
 			return {
 				startIndex: a.index,
-				endIndex: b.index,
+				endIndex: this._rowEnd(b),
 				startTime: a.time as unknown as TimePoint,
 				endTime: b.time as unknown as TimePoint,
 				open: a.value[PlotRowValueIndex.Open],
@@ -282,7 +315,7 @@ export class DataConflater<T extends SeriesType, HorzScaleItem = unknown> {
 		const p = prices.length ? prices[prices.length - 1] : 0;
 		return {
 			startIndex: a.index,
-			endIndex: b.index,
+			endIndex: this._rowEnd(b),
 			startTime: a.time as unknown as TimePoint,
 			endTime: b.time as unknown as TimePoint,
 			open: a.value[PlotRowValueIndex.Open],
@@ -305,7 +338,7 @@ export class DataConflater<T extends SeriesType, HorzScaleItem = unknown> {
 		if (!isCustomSeries || !customReducer || !priceValueBuilder) {
 			return {
 				startIndex: chunk.startIndex,
-				endIndex: row.index,
+				endIndex: this._rowEnd(row),
 				startTime: chunk.startTime,
 				endTime: row.time as unknown as TimePoint,
 				open: chunk.open,
@@ -337,7 +370,7 @@ export class DataConflater<T extends SeriesType, HorzScaleItem = unknown> {
 		const p = prices.length ? prices[prices.length - 1] : 0;
 		return {
 			startIndex: chunk.startIndex,
-			endIndex: row.index,
+			endIndex: this._rowEnd(row),
 			startTime: chunk.startTime,
 			endTime: row.time as unknown as TimePoint,
 			open: chunk.open,
@@ -407,6 +440,7 @@ export class DataConflater<T extends SeriesType, HorzScaleItem = unknown> {
 				chunk.close,
 			],
 			originalDataCount: chunk.originalDataCount,
+			endIndex: chunk.endIndex,
 		};
 
 		const data =
@@ -442,6 +476,13 @@ export class DataConflater<T extends SeriesType, HorzScaleItem = unknown> {
 	): readonly SeriesPlotRow<T>[] {
 		if (cachedRows.length === 0) {
 			return cachedRows;
+		}
+
+		// Row-position windows fold points that are many slots apart. Rebuild those.
+		if (this._hasIndexGap(originalData, newLastRow)) {
+			const newOriginalData = originalData.slice();
+			newOriginalData[newOriginalData.length - 1] = newLastRow;
+			return this.conflateByFactor(newOriginalData, conflationLevel, customReducer, isCustomSeries, priceValueBuilder);
 		}
 
 		const lastOriginalIndex = originalData.length - 1;
@@ -490,7 +531,7 @@ export class DataConflater<T extends SeriesType, HorzScaleItem = unknown> {
 	private _plotRowToChunk(item: SeriesPlotRow<T>, isRemainder: boolean = false): ConflatedChunk {
 		const chunk: ConflatedChunk = {
 			startIndex: item.index,
-			endIndex: item.index,
+			endIndex: this._rowEnd(item),
 			startTime: item.time as unknown as TimePoint,
 			endTime: item.time as unknown as TimePoint,
 			open: item.value[PlotRowValueIndex.Open],

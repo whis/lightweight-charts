@@ -365,12 +365,24 @@ export class Series<T extends SeriesType> extends PriceDataSource implements IDe
 	 * Check if conflation is currently enabled for this series.
 	 */
 	public isConflationEnabled(): boolean {
+		return this.conflationFactor() > 1;
+	}
+
+	/**
+	 * Rows merged into one point. A candlestick counts as its slot width, so a
+	 * wide candle is not merged as if it occupied one slot. Bar series use one
+	 * slot.
+	 */
+	public conflationFactor(): number {
 		const timeScale = this.model().timeScale();
 		if (!timeScale.options().enableConflation) {
-			return false;
+			return 1;
+		}
+		if (this._seriesType === 'Custom' && this._customConflationReducer === null) {
+			return 1;
 		}
 
-		return this._calculateConflationFactor() > 1;
+		return this._calculateConflationFactor();
 	}
 
 	/**
@@ -414,18 +426,10 @@ export class Series<T extends SeriesType> extends PriceDataSource implements IDe
 	}
 
 	public conflatedBars(): SeriesPlotList<T> {
-		const timeScale = this.model().timeScale();
-		const conflationEnabled = timeScale.options().enableConflation;
-
-		if (this._seriesType === 'Custom' && this._customConflationReducer === null) {
+		const factor = this.conflationFactor();
+		if (factor <= 1) {
 			return this._data;
 		}
-
-		if (!conflationEnabled) {
-			return this._data;
-		}
-
-		const factor = this._calculateConflationFactor();
 
 		const cached = this._conflationByFactorCache.get(factor);
 		if (cached) {
@@ -811,10 +815,18 @@ export class Series<T extends SeriesType> extends PriceDataSource implements IDe
 	private _calculateConflationFactor(): number {
 		const { barSpacing, devicePixelRatio, effectiveSmoothing } = this._getConflationParams();
 		return this._dataConflater.calculateConflationLevelWithSmoothing(
-			barSpacing,
+			barSpacing * this._conflationSlotWidth(),
 			devicePixelRatio,
 			effectiveSmoothing
 		);
+	}
+
+	private _conflationSlotWidth(): number {
+		if (this._seriesType !== 'Candlestick') {
+			return 1;
+		}
+		const width = (this.options() as unknown as SeriesOptionsMap['Candlestick']).width;
+		return width > 0 ? width : 1;
 	}
 
 	private _getConflationParams(): { barSpacing: number; devicePixelRatio: number; effectiveSmoothing: number } {

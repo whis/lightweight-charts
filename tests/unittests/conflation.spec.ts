@@ -165,6 +165,21 @@ describe('DataConflater', () => {
 			expect(result.length).to.equal(2);
 		});
 
+		it('does not merge across empty slots beyond the level', () => {
+			const data = [0, 243, 486, 729].map((index: number) => ({
+				index: index as TimePointIndex,
+				time: (1000 + index) as unknown as InternalHorzScaleItem,
+				originalTime: 1000 + index,
+				value: [index, index + 1, index - 1, index],
+			}));
+			const small = conflater.conflateByFactor(data, 64);
+			expect(small.map((row: SeriesPlotRow<'Bar'>) => row.index)).to.deep.equal([0, 243, 486, 729]);
+			const wide = conflater.conflateByFactor(data, 256);
+			expect(wide.length).to.equal(2);
+			expect(wide[0].index).to.equal(0);
+			expect(wide[1].index).to.equal(486);
+		});
+
 		it('handles single item', () => {
 			const data = createTestData(1);
 			const result = conflater.conflateByFactor(data, 2);
